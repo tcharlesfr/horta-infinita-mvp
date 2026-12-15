@@ -1,0 +1,10 @@
+﻿{
+  "name": "horta-infinita-mvp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/serve.js",
+    "test": "node tools/test.mjs"
+  }
+}
