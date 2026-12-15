@@ -14,6 +14,14 @@
     ctx.restore();
   }
 
+  function drawSwayingImage(ctx, img, x, y, w, h, anchorY, shear) {
+    ctx.save();
+    ctx.translate(x, anchorY);
+    ctx.transform(1, 0, shear, 1, 0, 0);
+    ctx.drawImage(img, -w / 2, y - anchorY, w, h);
+    ctx.restore();
+  }
+
   function renderWorld(ctx, canvas, state, timeSec) {
     const images = state.images;
     const camera = state.camera;
@@ -22,7 +30,11 @@
     const plots = state.plots;
     const chest = state.chest;
     const mentor = state.mentor;
+    const tent = state.tent;
+    const merchant = state.merchant;
     const props = state.props;
+    const worldState = state.world;
+    const wind = worldState ? worldState.wind : { phase: timeSec, strength: 0.3, leaves: [] };
     const worldW = root.HortaCatalog.WORLD_W;
     const worldH = root.HortaCatalog.WORLD_H;
 
@@ -79,35 +91,74 @@
         const pop = Math.sin(p.popAnim * Math.PI) * 0.14;
         const dw = p.w * (1 + pop);
         const dh = p.h * (1 - pop * 0.65);
-        ctx.drawImage(img, p.x - dw / 2, p.y + 42 - dh, dw, dh);
+        const sway = (p.stage === "empty") ? 0 : Math.sin(wind.phase * 1.9 + p.id * 0.85) * 0.032 * wind.strength;
+        if (sway !== 0) {
+          drawSwayingImage(ctx, img, p.x, p.y + 42 - dh, dw, dh, p.y + 18, sway);
+        } else {
+          ctx.drawImage(img, p.x - dw / 2, p.y + 42 - dh, dw, dh);
+        }
       }
     }
 
-    // Expanding Arcane Bloom Spell Rings
+    // Expanding Arcane Spell Rings
     for (let i = 0; i < state.spellRings.length; i++) {
       const sr = state.spellRings[i];
       const t = sr.age / sr.duration;
       const r = sr.maxRadius * (0.18 + 0.82 * (1 - Math.pow(1 - t, 3)));
       const alpha = (1 - t) * 0.88;
+      const isGust = sr.kind === "gust";
+      const isStar = sr.kind === "starfall";
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       const grad = ctx.createRadialGradient(sr.x, sr.y, r * 0.35, sr.x, sr.y, r);
-      grad.addColorStop(0, "rgba(100, 255, 168, 0)");
-      grad.addColorStop(0.75, "rgba(100, 255, 168, " + (alpha * 0.25).toFixed(2) + ")");
-      grad.addColorStop(1, "rgba(255, 224, 102, " + (alpha * 0.55).toFixed(2) + ")");
+      grad.addColorStop(0, isGust ? "rgba(110, 244, 255, 0)" : "rgba(100, 255, 168, 0)");
+      grad.addColorStop(
+        0.75,
+        isGust
+          ? "rgba(105, 240, 255, " + (alpha * 0.28).toFixed(2) + ")"
+          : isStar
+            ? "rgba(255, 224, 102, " + (alpha * 0.3).toFixed(2) + ")"
+            : "rgba(100, 255, 168, " + (alpha * 0.25).toFixed(2) + ")"
+      );
+      grad.addColorStop(
+        1,
+        isGust
+          ? "rgba(155, 255, 220, " + (alpha * 0.55).toFixed(2) + ")"
+          : "rgba(255, 224, 102, " + (alpha * 0.55).toFixed(2) + ")"
+      );
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.ellipse(sr.x, sr.y, r, r * 0.72, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = "rgba(165, 255, 198, " + alpha.toFixed(2) + ")";
+      ctx.strokeStyle = isGust
+        ? "rgba(130, 245, 255, " + alpha.toFixed(2) + ")"
+        : isStar
+          ? "rgba(255, 232, 120, " + alpha.toFixed(2) + ")"
+          : "rgba(165, 255, 198, " + alpha.toFixed(2) + ")";
       ctx.lineWidth = 4;
-      ctx.setLineDash([18, 12]);
-      ctx.lineDashOffset = -timeSec * 80;
+      ctx.setLineDash(isGust ? [24, 10] : [18, 12]);
+      ctx.lineDashOffset = -timeSec * (isGust ? 140 : 80);
       ctx.beginPath();
       ctx.ellipse(sr.x, sr.y, r, r * 0.72, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active Starfall aura over the garden
+    if (state.spells && state.spells.starfallTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const sfAlpha = 0.14 + 0.06 * Math.sin(timeSec * 5);
+      const sfGrad = ctx.createRadialGradient(800, 505, 40, 800, 505, 340);
+      sfGrad.addColorStop(0, "rgba(255, 232, 120, " + sfAlpha.toFixed(2) + ")");
+      sfGrad.addColorStop(0.65, "rgba(110, 228, 255, " + (sfAlpha * 0.6).toFixed(2) + ")");
+      sfGrad.addColorStop(1, "rgba(110, 228, 255, 0)");
+      ctx.fillStyle = sfGrad;
+      ctx.beginPath();
+      ctx.ellipse(800, 505, 340, 210, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -134,7 +185,12 @@
           drawShadow(ctx, pr.x, pr.y - 4, pr.type === "propTree" ? 56 : 30, pr.type === "propTree" ? 22 : 12, 0.26);
           const img = images[pr.type];
           if (img && img.complete) {
-            ctx.drawImage(img, pr.x - pr.w / 2, pr.y - pr.h + 10, pr.w, pr.h);
+            if (pr.type === "propTree") {
+              const treeShear = Math.sin(wind.phase * 1.4 + pr.x * 0.01) * 0.036 * wind.strength;
+              drawSwayingImage(ctx, img, pr.x, pr.y - pr.h + 10, pr.w, pr.h, pr.y, treeShear);
+            } else {
+              ctx.drawImage(img, pr.x - pr.w / 2, pr.y - pr.h + 10, pr.w, pr.h);
+            }
           }
           if (pr.glow) {
             ctx.save();
@@ -151,6 +207,131 @@
           }
         }
       });
+    }
+
+    if (tent) {
+      drawList.push({
+        sortY: tent.y,
+        draw: function () {
+          drawShadow(ctx, tent.x, tent.y - 4, 86, 28, 0.28);
+          const img = images.propShopTent;
+          if (img && img.complete) {
+            const tentShear = Math.sin(wind.phase * 1.2) * 0.012 * wind.strength;
+            drawSwayingImage(ctx, img, tent.x, tent.y - tent.h + 18, tent.w, tent.h, tent.y, tentShear);
+          }
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const lAlpha = 0.24 + 0.07 * Math.sin(timeSec * 3.5);
+          const lg = ctx.createRadialGradient(tent.x + 82, tent.y - 98, 4, tent.x + 82, tent.y - 98, 56);
+          lg.addColorStop(0, "rgba(255, 224, 130, " + lAlpha.toFixed(2) + ")");
+          lg.addColorStop(1, "rgba(255, 190, 80, 0)");
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.arc(tent.x + 82, tent.y - 98, 56, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          if (Math.hypot(player.x - tent.x, player.y - tent.y) <= 165) {
+            const py = tent.y - 178 + Math.sin(timeSec * 4.5) * 3;
+            ctx.save();
+            ctx.fillStyle = "rgba(15, 30, 52, 0.92)";
+            ctx.strokeStyle = "#ffe07d";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(tent.x - 42, py - 14, 84, 24, 9);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fff5d4";
+            ctx.font = "bold 11px 'Trebuchet MS', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("[T] Tenda", tent.x, py - 2);
+            ctx.restore();
+          }
+        }
+      });
+    }
+
+    if (merchant) {
+      drawList.push({
+        sortY: merchant.y,
+        draw: function () {
+          const bob = Math.sin(timeSec * 2.5 + 1.1) * 1.6;
+          drawShadow(ctx, merchant.x, merchant.y - 2, 24, 10, 0.28);
+          const img = images.npcMerchant;
+          if (img && img.complete) {
+            ctx.drawImage(img, merchant.x - merchant.w / 2, merchant.y - merchant.h + 8 + bob, merchant.w, merchant.h);
+          }
+        }
+      });
+    }
+
+    if (worldState && Array.isArray(worldState.bunnies)) {
+      for (let i = 0; i < worldState.bunnies.length; i++) {
+        (function (bunny) {
+          drawList.push({
+            sortY: bunny.y,
+            draw: function () {
+              const hopY = bunny.state === "hop" ? -Math.abs(Math.sin(bunny.hopPhase)) * 11 : -Math.abs(Math.sin(bunny.hopPhase)) * 6;
+              drawShadow(ctx, bunny.x, bunny.y - 2, 18, 8, 0.26);
+              const img = images.animalBunny;
+              if (img && img.complete) {
+                ctx.save();
+                ctx.translate(bunny.x, bunny.y + 6 + hopY);
+                ctx.scale(bunny.facing, 1);
+                ctx.drawImage(img, -34, -64, 68, 68);
+                ctx.restore();
+              }
+              if (bunny.petCooldown <= 0 && Math.hypot(player.x - bunny.x, player.y - bunny.y) <= 115) {
+                const hy = bunny.y - 68 + Math.sin(timeSec * 5) * 3;
+                ctx.save();
+                ctx.fillStyle = "rgba(15, 30, 52, 0.88)";
+                ctx.strokeStyle = "#ffb8c6";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.roundRect(bunny.x - 16, hy - 11, 32, 20, 8);
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = "#ffd1dc";
+                ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("♥", bunny.x, hy - 1);
+                ctx.restore();
+              }
+            }
+          });
+        })(worldState.bunnies[i]);
+      }
+    }
+
+    if (worldState && worldState.event && Array.isArray(worldState.event.starShards)) {
+      for (let i = 0; i < worldState.event.starShards.length; i++) {
+        (function (shard) {
+          drawList.push({
+            sortY: shard.y,
+            draw: function () {
+              const bob = Math.sin(shard.bobPhase) * 5;
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              const g = ctx.createRadialGradient(shard.x, shard.y - 18 + bob, 2, shard.x, shard.y - 18 + bob, 36);
+              g.addColorStop(0, "rgba(255, 236, 130, 0.6)");
+              g.addColorStop(1, "rgba(110, 235, 255, 0)");
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(shard.x, shard.y - 18 + bob, 36, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+
+              drawShadow(ctx, shard.x, shard.y, 18, 7, 0.25);
+              const img = images.propStarShard;
+              if (img && img.complete) {
+                ctx.drawImage(img, shard.x - 27, shard.y - 46 + bob, 54, 54);
+              }
+            }
+          });
+        })(worldState.event.starShards[i]);
+      }
     }
 
     drawList.push({
@@ -315,6 +496,58 @@
       ctx.fill();
     }
     ctx.restore();
+
+    // Butterflies & Global Wind Leaves
+    if (worldState && Array.isArray(worldState.butterflies)) {
+      ctx.save();
+      for (let i = 0; i < worldState.butterflies.length; i++) {
+        const bf = worldState.butterflies[i];
+        const wing = 3 + Math.abs(Math.sin(timeSec * 14 + bf.phase)) * 4.5;
+        ctx.fillStyle = bf.color;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(bf.x - 3, bf.y, wing, 3.2, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(bf.x + 3, bf.y, wing, 3.2, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (wind && Array.isArray(wind.leaves)) {
+      const isGoldenWind = worldState && worldState.event && worldState.event.active === "golden_breeze";
+      ctx.save();
+      for (let i = 0; i < wind.leaves.length; i++) {
+        const lf = wind.leaves[i];
+        ctx.save();
+        ctx.translate(lf.x, lf.y);
+        ctx.rotate(lf.rot);
+        ctx.globalAlpha = isGoldenWind ? 0.78 : 0.55;
+        ctx.fillStyle = isGoldenWind ? "#ffe26a" : (i % 3 === 0 ? "#ffd88a" : "#92eba3");
+        ctx.beginPath();
+        ctx.ellipse(0, 0, lf.size, lf.size * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Event atmospheric tint
+    if (worldState && worldState.event && worldState.event.active) {
+      const evId = worldState.event.active;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (evId === "golden_breeze") {
+        ctx.fillStyle = "rgba(255, 212, 96, 0.08)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      } else if (evId === "meteor_shower") {
+        ctx.fillStyle = "rgba(22, 34, 82, 0.14)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      } else if (evId === "firefly_festival") {
+        ctx.fillStyle = "rgba(130, 255, 175, 0.06)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.restore();
+    }
 
     // Floating texts
     ctx.save();

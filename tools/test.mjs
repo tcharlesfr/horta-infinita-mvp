@@ -14,6 +14,9 @@ const JS_FILES = [
   "storage.js",
   "data/catalog.js",
   "systems/lumi.js",
+  "systems/shop.js",
+  "systems/spells.js",
+  "systems/world.js",
   "systems/render.js",
   "ui/hud.js",
   "game.js",
@@ -43,6 +46,51 @@ assert.ok(lv3.goldenHarvests > 0 && lv3.totalCarrots > lv3.harvests);
 assert.equal(S.formatDuration(8100), "2h 15m");
 assert.equal(S.formatDuration(45), "45s");
 
+// 2b. Save migration v1 -> v2 + maxMana preservation
+const memStore = new Map();
+const migSb = {
+  window: {},
+  Date,
+  Math,
+  Number,
+  Array,
+  Boolean,
+  JSON,
+  localStorage: {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v)),
+    removeItem: (k) => memStore.delete(k)
+  }
+};
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "storage.js"), "utf8"), migSb);
+const MS = migSb.window.MagicStorage;
+memStore.set(MS.STORAGE_KEY, JSON.stringify({
+  version: 1,
+  savedAt: 1000,
+  carrots: 12,
+  mana: 80,
+  lumiLevel: 1
+}));
+const migrated = MS.loadState();
+assert.equal(migrated.coins, 0);
+assert.equal(JSON.stringify(migrated.unlockedSpells), JSON.stringify(["bloom"]));
+assert.equal(JSON.stringify(migrated.upgrades), JSON.stringify({ boots: 0, staff: 0, amulet: 0 }));
+assert.equal(migrated.maxMana, 100);
+MS.saveState({
+  carrots: 5,
+  coins: 40,
+  mana: 145,
+  maxMana: 150,
+  unlockedSpells: ["bloom", "gust"],
+  upgrades: { boots: 1, staff: 2, amulet: 0 }
+});
+const v2Loaded = MS.loadState();
+assert.equal(v2Loaded.version, 2);
+assert.equal(v2Loaded.coins, 40);
+assert.equal(v2Loaded.maxMana, 150);
+assert.equal(v2Loaded.mana, 145);
+assert.equal(JSON.stringify(v2Loaded.unlockedSpells), JSON.stringify(["bloom", "gust"]));
+
 // 3. Catalog + asset integrity check
 const catSb = { globalThis: {} };
 catSb.window = catSb.globalThis;
@@ -53,6 +101,98 @@ for (const relAsset of Object.values(catalog.ASSET_PATHS)) {
   assert.ok(fs.existsSync(full), "Missing asset: " + relAsset);
   assert.ok(fs.statSync(full).size > 0, "Empty asset: " + relAsset);
 }
+
+// 3b. Unit tests for shop.js, spells.js, world.js
+const sysSb = { globalThis: {}, Math, Date, Number, Array, Object, Boolean };
+sysSb.window = sysSb.globalThis;
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "data/catalog.js"), "utf8"), sysSb);
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "systems/shop.js"), "utf8"), sysSb);
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "systems/spells.js"), "utf8"), sysSb);
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "systems/world.js"), "utf8"), sysSb);
+
+const Shop = sysSb.globalThis.HortaShop;
+const Spells = sysSb.globalThis.HortaSpells;
+const World = sysSb.globalThis.HortaWorld;
+const Cat = sysSb.globalThis.HortaCatalog;
+
+const testState = {
+  player: {
+    x: 800,
+    y: 500,
+    speed: 255,
+    mana: 100,
+    maxMana: 100,
+    manaRegen: 4,
+    carrots: 15,
+    coins: 0,
+    spellsCast: 0,
+    totalSold: 0,
+    eventsCompleted: 0,
+    petsGiven: 0,
+    unlockedSpells: ["bloom"],
+    upgrades: { boots: 0, staff: 0, amulet: 0 },
+    spellRadiusBonus: 0,
+    bonusCarrotChance: 0,
+    spellCooldown: 0,
+    maxSpellCooldown: 2.5
+  },
+  wisp: { level: 0 },
+  lessonMastered: false,
+  plots: [
+    { id: 0, x: 750, y: 500, stage: "ripe", timer: 0, popAnim: 0 },
+    { id: 1, x: 850, y: 500, stage: "golden", timer: 0, popAnim: 0 }
+  ],
+  spells: Spells.createSpellState(),
+  world: World.createWorldState(Cat),
+  spellRings: [],
+  particles: []
+};
+
+assert.equal(Spells.castSpell(testState, "gust", {}), false);
+const sold = Shop.sellCarrots(testState, 12);
+assert.equal(sold.sold, 12);
+assert.equal(sold.earned, 24);
+assert.equal(testState.player.carrots, 3);
+assert.equal(testState.player.coins, 24);
+
+const buyFail = Shop.buyItem(testState, "spell_starfall", {});
+assert.equal(buyFail.ok, false);
+assert.equal(buyFail.reason, "coins");
+
+const buyGust = Shop.buyItem(testState, "spell_gust", {});
+assert.equal(buyGust.ok, true);
+assert.ok(Spells.isUnlocked(testState, "gust"));
+
+let harvestedCount = 0;
+assert.equal(Spells.castSpell(testState, "gust", {
+  harvestPlot: (p) => { p.stage = "empty"; harvestedCount++; return true; }
+}), true);
+assert.equal(harvestedCount, 2);
+
+const buyBoots = Shop.buyItem(testState, "boots", {});
+assert.equal(buyBoots.ok, false); // only 4 coins left
+testState.player.coins = 200;
+assert.equal(Shop.buyItem(testState, "boots", {}).ok, true);
+assert.equal(Shop.buyItem(testState, "boots", {}).ok, true);
+assert.equal(Shop.buyItem(testState, "boots", {}).ok, true);
+assert.equal(Shop.buyItem(testState, "boots", {}).reason, "maxed");
+assert.equal(testState.player.speed, 360);
+
+assert.equal(Shop.buyItem(testState, "spell_starfall", {}).ok, true);
+assert.equal(Spells.castSpell(testState, "starfall", {}), true);
+assert.ok(testState.spells.starfallTimer > 0);
+assert.ok(World.getGrowthMultiplier(testState) >= 2.5);
+
+World.triggerEvent(testState, "meteor_shower", {});
+assert.equal(testState.world.event.active, "meteor_shower");
+assert.ok(testState.world.event.starShards.length >= 1);
+const shardId = testState.world.event.starShards[0].id;
+const coinsBeforeShard = testState.player.coins;
+assert.equal(World.collectStarShard(testState, shardId, {}), true);
+assert.equal(testState.player.coins, coinsBeforeShard + 10);
+
+World.updateWorld(testState, 0.5, {});
+assert.ok(testState.world.wind.leaves.length > 0);
 
 // 4. Static HTTP 200 smoke test across all app files and PNG assets
 const pngs = fs.readdirSync(path.join(ROOT, "assets")).map((f) => "/assets/" + f);

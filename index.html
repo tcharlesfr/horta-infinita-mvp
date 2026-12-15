@@ -4,14 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Horta Infinita — Academia de Botânica Arcana (MVP)</title>
-  <link rel="stylesheet" href="style.css?v=3" />
-  <script defer src="audio.js?v=3"></script>
-  <script defer src="storage.js?v=3"></script>
-  <script defer src="data/catalog.js?v=3"></script>
-  <script defer src="systems/lumi.js?v=3"></script>
-  <script defer src="systems/render.js?v=3"></script>
-  <script defer src="ui/hud.js?v=3"></script>
-  <script defer src="game.js?v=3"></script>
+  <link rel="stylesheet" href="style.css?v=4" />
+  <script defer src="audio.js?v=4"></script>
+  <script defer src="storage.js?v=4"></script>
+  <script defer src="data/catalog.js?v=4"></script>
+  <script defer src="systems/lumi.js?v=4"></script>
+  <script defer src="systems/shop.js?v=4"></script>
+  <script defer src="systems/spells.js?v=4"></script>
+  <script defer src="systems/world.js?v=4"></script>
+  <script defer src="systems/render.js?v=4"></script>
+  <script defer src="ui/hud.js?v=4"></script>
+  <script defer src="game.js?v=4"></script>
 </head>
 <body>
   <div id="game-root">
@@ -46,10 +49,28 @@
             <span class="pill-value" id="carrot-count">0</span>
             <span class="pill-label">Cenouras</span>
           </div>
+          <div class="resource-pill coin-pill" title="Moedas Estelares (venda cenouras na Tenda)">
+            <span class="pill-icon" aria-hidden="true">🪙</span>
+            <span class="pill-value" id="coin-count">0</span>
+            <span class="pill-label">Moedas</span>
+          </div>
           <div class="resource-pill combo-pill hidden" id="combo-pill" title="Sequência de colheita mágica">
             <span class="combo-value" id="combo-count">0x</span>
             <span class="pill-label">Combo</span>
           </div>
+        </div>
+      </div>
+
+      <!-- Top-Center: Active Island Event Banner -->
+      <div class="event-banner hidden" id="event-banner">
+        <div class="event-banner-top">
+          <span class="event-icon" id="event-icon">🍃</span>
+          <span class="event-name" id="event-name">Brisa Dourada</span>
+          <span class="event-timer" id="event-timer">20s</span>
+        </div>
+        <div class="event-desc" id="event-desc">Crescimento +70% em toda a ilha!</div>
+        <div class="event-bar-track">
+          <div class="event-bar-fill" id="event-bar-fill" style="width: 100%"></div>
         </div>
       </div>
 
@@ -66,9 +87,10 @@
           </div>
         </div>
         <div class="location-pill">
-          <span id="location-label">Horta da Academia</span>
+          <span id="location-label">Ilha da Horta</span>
           <span class="dot">•</span>
-          <span class="sun-icon" aria-hidden="true">☀</span>
+          <span id="wind-label">🍃 Brisa</span>
+          <span class="dot">•</span>
           <span id="lesson-stage-pill">Lição 1/4</span>
         </div>
       </div>
@@ -102,6 +124,13 @@
         </div>
 
         <div class="action-buttons">
+          <button type="button" class="action-btn shop-btn" id="btn-shop" title="Abrir Tenda Arcana da Pippa (T)">
+            <span class="notify-dot hidden" id="shop-badge-dot"></span>
+            <span class="action-icon" aria-hidden="true">⛺</span>
+            <span class="action-name">Tenda</span>
+            <span class="key-badge">T</span>
+          </button>
+
           <button type="button" class="action-btn lumi-btn" id="btn-lumi" title="Painel da Lumi Evoluída (L)">
             <span class="notify-dot hidden" id="lumi-badge-dot"></span>
             <span class="action-icon" aria-hidden="true">🧚</span>
@@ -110,7 +139,7 @@
             <span class="key-badge">L</span>
           </button>
 
-          <button type="button" class="action-btn" id="btn-harvest" title="Colher do solo (E ou Espaço)">
+          <button type="button" class="action-btn" id="btn-harvest" title="Colher do solo ou acariciar coelho (E ou Espaço)">
             <span class="action-icon" aria-hidden="true">🧺</span>
             <span class="action-name">Colher</span>
             <span class="key-badge">E</span>
@@ -123,24 +152,76 @@
             <span class="mana-cost">30 MP</span>
             <span class="key-badge">Q</span>
           </button>
+
+          <button type="button" class="action-btn spell-btn locked" id="btn-spell-gust" title="Conjurar Brisa Colhedora (R)">
+            <span class="cooldown-sweep" id="gust-cooldown-sweep"></span>
+            <span class="action-icon" aria-hidden="true">🌪️</span>
+            <span class="action-name">Brisa</span>
+            <span class="mana-cost" id="gust-cost-label">🔒 20 🪙</span>
+            <span class="key-badge">R</span>
+          </button>
+
+          <button type="button" class="action-btn spell-btn locked" id="btn-spell-starfall" title="Conjurar Chuva Estelar (F)">
+            <span class="cooldown-sweep" id="starfall-cooldown-sweep"></span>
+            <span class="action-icon" aria-hidden="true">🌠</span>
+            <span class="action-name">Estrelas</span>
+            <span class="mana-cost" id="starfall-cost-label">🔒 45 🪙</span>
+            <span class="key-badge">F</span>
+          </button>
         </div>
       </div>
 
       <!-- Help Popover -->
       <div class="help-popover hidden" id="help-popover">
         <div class="help-header">
-          <span>Controles da Aula</span>
+          <span>Controles da Ilha</span>
           <button type="button" id="btn-close-help" class="toast-toggle">✕</button>
         </div>
         <ul>
           <li><strong>WASD / Setas</strong> ou <strong>Clique no chão</strong>: Mover Léo</li>
-          <li><strong>E / Espaço</strong> ou <strong>Clique na planta</strong>: Colher cenoura (+Mana)</li>
-          <li><strong>Q / 1</strong>: Conjurar <em>Pulso de Florescimento</em> (acelera brotos e encanta cenouras em ouro!)</li>
+          <li><strong>E / Espaço</strong> ou <strong>Clique</strong>: Colher cenoura, acariciar coelho ou coletar estrela</li>
+          <li><strong>Q / 1</strong>: <em>Florescer</em> (acelera brotos e encanta em ouro)</li>
+          <li><strong>R / 2</strong>: <em>Brisa Colhedora</em> (colhe em área após comprar na Tenda)</li>
+          <li><strong>F / 3</strong>: <em>Chuva Estelar</em> (acelera horta após comprar na Tenda)</li>
+          <li><strong>T</strong> ou <strong>Tenda</strong>: Abrir <em>Tenda Arcana da Pippa</em></li>
           <li><strong>L</strong> ou <strong>Cesto Arcano</strong>: Abrir painel da <em>Lumi Evoluída</em></li>
           <li><strong>M</strong>: Silenciar / Ativar áudio</li>
         </ul>
         <div class="help-footer">
           <button type="button" class="danger-link-btn" id="btn-reset-save">Reiniciar progresso</button>
+        </div>
+      </div>
+
+      <!-- Modal da Tenda Arcana da Pippa -->
+      <div class="modal-backdrop hidden" id="shop-modal" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
+        <div class="modal-card shop-card">
+          <div class="modal-header">
+            <span class="modal-title" id="shop-modal-title">⛺ Tenda Arcana da Pippa</span>
+            <button type="button" class="toast-toggle" id="btn-close-shop" title="Fechar">✕</button>
+          </div>
+
+          <div class="modal-hero-row">
+            <div class="modal-sprite-frame">
+              <img src="assets/merchant_portrait.png" alt="Mercadora Pippa" />
+            </div>
+            <div class="modal-hero-info">
+              <div class="modal-rank-row">
+                <span class="modal-rank-name">Mercadora Pippa</span>
+                <span class="rank-pill coin-rank-pill" id="shop-coins-pill">0 🪙</span>
+              </div>
+              <p class="modal-subtext">Venda cenouras frescas (2 🪙 cada) e invista em grimórios e equipamentos mágicos!</p>
+            </div>
+          </div>
+
+          <div class="shop-sell-bar">
+            <span class="shop-carrot-stock" id="shop-carrot-stock">Estoque: 0 🥕</span>
+            <div class="shop-sell-actions">
+              <button type="button" class="secondary-navy-btn shop-sell-btn" id="btn-sell-five">Vender 5 🥕 (+10 🪙)</button>
+              <button type="button" class="primary-gold-btn shop-sell-btn" id="btn-sell-all">Vender Tudo</button>
+            </div>
+          </div>
+
+          <div class="shop-items-grid" id="shop-items-grid"></div>
         </div>
       </div>
 

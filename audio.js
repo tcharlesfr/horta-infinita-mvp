@@ -95,6 +95,38 @@
       playTone(190, 0, 0.12, "sawtooth", 0.045, 130);
     },
 
+    playGustSpell: function () {
+      playTone(260, 0, 0.34, "sine", 0.08, 620);
+      const notes = [440.0, 587.33, 783.99, 987.77];
+      for (let i = 0; i < notes.length; i++) {
+        playTone(notes[i], i * 0.04, 0.24, "triangle", 0.06);
+      }
+    },
+
+    playStarfallSpell: function () {
+      const notes = [659.25, 783.99, 987.77, 1174.66, 1318.5, 1567.98];
+      for (let i = 0; i < notes.length; i++) {
+        playTone(notes[i], i * 0.045, 0.34, "sine", 0.075);
+      }
+    },
+
+    playCoin: function () {
+      playTone(987.77, 0, 0.09, "triangle", 0.08);
+      playTone(1318.51, 0.06, 0.16, "triangle", 0.09);
+    },
+
+    playPetBunny: function () {
+      playTone(587.33, 0, 0.09, "sine", 0.075);
+      playTone(783.99, 0.07, 0.14, "sine", 0.08);
+    },
+
+    playEventStart: function () {
+      const chord = [440.0, 554.37, 659.25, 880.0];
+      for (let i = 0; i < chord.length; i++) {
+        playTone(chord[i], i * 0.08, 0.35, "triangle", 0.075);
+      }
+    },
+
     toggleMute: function () {
       muted = !muted;
       return muted;

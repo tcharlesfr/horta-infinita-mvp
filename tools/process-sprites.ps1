@@ -2,8 +2,9 @@
 # Uses .NET System.Drawing (no external Python/ImageMagick dependencies required).
 
 param(
-    [ValidateSet("all", "background", "hero", "crops", "props", "mentor", "lumi_chest")]
+    [ValidateSet("all", "background", "hero", "crops", "props", "mentor", "lumi_chest", "pack1")]
     [string]$Only = "all",
+    [string]$Pack1SheetPath = "",
     [switch]$SkipQa
 )
 
@@ -13,7 +14,8 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
 $ArtifactDir = "C:\Users\tchar\.gemini\antigravity\brain\2576ff07-8ce5-4a01-84b0-d0e65677b22b"
-$ScratchDir  = Join-Path $ArtifactDir "scratch"
+$CurrentArtifactDir = "C:\Users\tchar\.gemini\antigravity\brain\1b7e1d44-c3d4-408e-b476-9be03bd331e0"
+$ScratchDir  = Join-Path $CurrentArtifactDir "scratch"
 $OutDir      = Resolve-Path (Join-Path $PSScriptRoot "..") | ForEach-Object { Join-Path $_.Path "assets" }
 
 New-Item -ItemType Directory -Force -Path $ScratchDir | Out-Null
@@ -447,9 +449,39 @@ if ($Only -eq "all" -or $Only -eq "lumi_chest") {
     } finally { $lumiChestSheet.Dispose() }
 }
 
+if ($Only -eq "pack1") {
+    if (-not $Pack1SheetPath -or -not (Test-Path $Pack1SheetPath)) {
+        throw "Pack1SheetPath not found: $Pack1SheetPath"
+    }
+    Write-Host "Processing Pack 1 2x2 sheet..."
+    $pack1Sheet = [System.Drawing.Bitmap]::FromFile($Pack1SheetPath)
+    try {
+        $pw1 = [int]($pack1Sheet.Width / 2)
+        $ph1 = [int]($pack1Sheet.Height / 2)
+        $pack1Specs = @(
+            @{ Name = "prop_shop_tent.png";  Qx = 0; Qy = 0; CW = 320; CH = 320; TargetH = 285; AnchorX = 160; BottomY = 306; CenterV = $false },
+            @{ Name = "npc_merchant.png";    Qx = 1; Qy = 0; CW = 256; CH = 256; TargetH = 208; AnchorX = 128; BottomY = 240; CenterV = $false },
+            @{ Name = "animal_bunny.png";    Qx = 0; Qy = 1; CW = 128; CH = 128; TargetH = 88;  AnchorX = 64;  BottomY = 116; CenterV = $false },
+            @{ Name = "prop_star_shard.png"; Qx = 1; Qy = 1; CW = 128; CH = 128; TargetH = 86;  AnchorX = 64;  BottomY = 110; CenterV = $true  }
+        )
+        foreach ($spec in $pack1Specs) {
+            $raw = Extract-KeyedRegion -Sheet $pack1Sheet -Rx ($spec.Qx * $pw1) -Ry ($spec.Qy * $ph1) -Rw $pw1 -Rh $ph1
+            try {
+                $trim = Get-OpaqueBounds -Bmp $raw
+                $scale = $spec.TargetH / [double]$trim.Height
+                Save-AnchoredSprite -SrcBmp $raw -TrimRect $trim -CanvasW $spec.CW -CanvasH $spec.CH -Scale $scale -AnchorX $spec.AnchorX -BottomY $spec.BottomY -DestPath (Join-Path $OutDir $spec.Name) -CenterVertically $spec.CenterV
+            } finally { $raw.Dispose() }
+        }
+    } finally { $pack1Sheet.Dispose() }
+
+    Save-PortraitFromSprite -SpritePath (Join-Path $OutDir "npc_merchant.png") -DestPath (Join-Path $OutDir "merchant_portrait.png") -HeadFraction 0.54
+}
+
 if (-not $SkipQa) {
     Write-Host "Rendering QA Preview composite..."
-    $qaPath = Join-Path $ScratchDir "qa_preview.png"
+    $qaDir = "C:\Users\tchar\.gemini\antigravity\brain\1b7e1d44-c3d4-408e-b476-9be03bd331e0\scratch"
+    New-Item -ItemType Directory -Force -Path $qaDir | Out-Null
+    $qaPath = Join-Path $qaDir "qa_preview_pack1.png"
     $qa = [System.Drawing.Bitmap]::FromFile($bgOut)
     try {
         $g = [System.Drawing.Graphics]::FromImage($qa)
@@ -458,6 +490,10 @@ if (-not $SkipQa) {
 
             $placements = @(
                 @{ File = "prop_tree.png";        X = 60;   Y = 140; W = 230; H = 230 },
+                @{ File = "prop_shop_tent.png";   X = 185;  Y = 235; W = 220; H = 210 },
+                @{ File = "npc_merchant.png";     X = 330;  Y = 305; W = 132; H = 132 },
+                @{ File = "animal_bunny.png";     X = 210;  Y = 485; W = 68;  H = 68  },
+                @{ File = "prop_star_shard.png";  X = 1140; Y = 460; W = 54;  H = 54  },
                 @{ File = "prop_pillar.png";      X = 430;  Y = 120; W = 135; H = 135 },
                 @{ File = "prop_lantern.png";     X = 320;  Y = 230; W = 95;  H = 116 },
                 @{ File = "mentor_idle.png";      X = 735;  Y = 145; W = 145; H = 145 },
@@ -477,10 +513,13 @@ if (-not $SkipQa) {
             )
 
             foreach ($p in $placements) {
-                $img = [System.Drawing.Bitmap]::FromFile((Join-Path $OutDir $p.File))
-                try {
-                    $g.DrawImage($img, $p.X, $p.Y, $p.W, $p.H)
-                } finally { $img.Dispose() }
+                $fp = Join-Path $OutDir $p.File
+                if (Test-Path $fp) {
+                    $img = [System.Drawing.Bitmap]::FromFile($fp)
+                    try {
+                        $g.DrawImage($img, $p.X, $p.Y, $p.W, $p.H)
+                    } finally { $img.Dispose() }
+                }
             }
         } finally { $g.Dispose() }
         $qa.Save($qaPath, [System.Drawing.Imaging.ImageFormat]::Png)

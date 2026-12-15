@@ -77,20 +77,47 @@
     return LUMI_LEVELS[idx];
   }
 
+  function sanitizeUnlockedSpells(list) {
+    const out = ["bloom"];
+    if (!Array.isArray(list)) return out;
+    for (let i = 0; i < list.length; i++) {
+      const id = typeof list[i] === "string" ? list[i] : "";
+      if (id && out.indexOf(id) === -1) out.push(id);
+    }
+    return out;
+  }
+
+  function sanitizeUpgrades(raw) {
+    const u = raw && typeof raw === "object" ? raw : {};
+    return {
+      boots: Math.max(0, Math.min(3, Math.floor(Number(u.boots) || 0))),
+      staff: Math.max(0, Math.min(3, Math.floor(Number(u.staff) || 0))),
+      amulet: Math.max(0, Math.min(3, Math.floor(Number(u.amulet) || 0)))
+    };
+  }
+
   function saveState(state) {
     if (typeof localStorage === "undefined") return false;
     try {
+      const maxMana = Math.max(100, Math.floor(Number(state.maxMana) || 100));
       const payload = {
-        version: 1,
+        version: 2,
         savedAt: Date.now(),
         carrots: Math.max(0, Math.floor(Number(state.carrots) || 0)),
         goldenCount: Math.max(0, Math.floor(Number(state.goldenCount) || 0)),
         spellsCast: Math.max(0, Math.floor(Number(state.spellsCast) || 0)),
-        mana: Math.max(0, Math.min(100, Number(state.mana) || 0)),
+        maxMana: maxMana,
+        mana: Math.max(0, Math.min(maxMana, Number(state.mana) || 0)),
         lessonIndex: Math.max(0, Math.floor(Number(state.lessonIndex) || 0)),
         lessonMastered: Boolean(state.lessonMastered),
         lumiLevel: Math.max(0, Math.min(LUMI_LEVELS.length - 1, Math.floor(Number(state.lumiLevel) || 0))),
         lumiTotalHarvested: Math.max(0, Math.floor(Number(state.lumiTotalHarvested) || 0)),
+        coins: Math.max(0, Math.floor(Number(state.coins) || 0)),
+        unlockedSpells: sanitizeUnlockedSpells(state.unlockedSpells),
+        upgrades: sanitizeUpgrades(state.upgrades),
+        totalSold: Math.max(0, Math.floor(Number(state.totalSold) || 0)),
+        eventsCompleted: Math.max(0, Math.floor(Number(state.eventsCompleted) || 0)),
+        petsGiven: Math.max(0, Math.floor(Number(state.petsGiven) || 0)),
         plots: Array.isArray(state.plots)
           ? state.plots.map(function (p) {
               return {
@@ -113,9 +140,19 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || parsed.version !== 1 || typeof parsed.savedAt !== "number") {
+      if (!parsed || (parsed.version !== 1 && parsed.version !== 2) || typeof parsed.savedAt !== "number") {
         return null;
       }
+      const upgrades = sanitizeUpgrades(parsed.upgrades);
+      const maxMana = Math.max(100 + upgrades.staff * 25, Math.floor(Number(parsed.maxMana) || 100));
+      parsed.maxMana = maxMana;
+      parsed.mana = Math.max(0, Math.min(maxMana, Number(parsed.mana) || 100));
+      parsed.coins = Math.max(0, Math.floor(Number(parsed.coins) || 0));
+      parsed.unlockedSpells = sanitizeUnlockedSpells(parsed.unlockedSpells);
+      parsed.upgrades = upgrades;
+      parsed.totalSold = Math.max(0, Math.floor(Number(parsed.totalSold) || 0));
+      parsed.eventsCompleted = Math.max(0, Math.floor(Number(parsed.eventsCompleted) || 0));
+      parsed.petsGiven = Math.max(0, Math.floor(Number(parsed.petsGiven) || 0));
       return parsed;
     } catch (_err) {
       return null;

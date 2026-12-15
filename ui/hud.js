@@ -9,8 +9,16 @@
       manaText: document.getElementById("mana-text"),
       levelBadge: document.getElementById("level-badge"),
       carrotCount: document.getElementById("carrot-count"),
+      coinCount: document.getElementById("coin-count"),
       comboPill: document.getElementById("combo-pill"),
       comboCount: document.getElementById("combo-count"),
+      eventBanner: document.getElementById("event-banner"),
+      eventIcon: document.getElementById("event-icon"),
+      eventName: document.getElementById("event-name"),
+      eventTimer: document.getElementById("event-timer"),
+      eventDesc: document.getElementById("event-desc"),
+      eventBarFill: document.getElementById("event-bar-fill"),
+      windLabel: document.getElementById("wind-label"),
       questCard: document.getElementById("quest-card"),
       questText: document.getElementById("quest-text"),
       questProgress: document.getElementById("quest-progress"),
@@ -22,6 +30,21 @@
       btnHarvest: document.getElementById("btn-harvest"),
       btnSpell: document.getElementById("btn-spell"),
       spellSweep: document.getElementById("spell-cooldown-sweep"),
+      btnSpellGust: document.getElementById("btn-spell-gust"),
+      gustSweep: document.getElementById("gust-cooldown-sweep"),
+      gustCostLabel: document.getElementById("gust-cost-label"),
+      btnSpellStarfall: document.getElementById("btn-spell-starfall"),
+      starfallSweep: document.getElementById("starfall-cooldown-sweep"),
+      starfallCostLabel: document.getElementById("starfall-cost-label"),
+      btnShop: document.getElementById("btn-shop"),
+      shopBadgeDot: document.getElementById("shop-badge-dot"),
+      shopModal: document.getElementById("shop-modal"),
+      btnCloseShop: document.getElementById("btn-close-shop"),
+      shopCoinsPill: document.getElementById("shop-coins-pill"),
+      shopCarrotStock: document.getElementById("shop-carrot-stock"),
+      btnSellFive: document.getElementById("btn-sell-five"),
+      btnSellAll: document.getElementById("btn-sell-all"),
+      shopItemsGrid: document.getElementById("shop-items-grid"),
       btnMute: document.getElementById("btn-mute"),
       btnHelp: document.getElementById("btn-help"),
       btnCloseHelp: document.getElementById("btn-close-help"),
@@ -54,7 +77,22 @@
     };
 
     dom.btnHarvest.addEventListener("click", actions.onHarvest);
-    dom.btnSpell.addEventListener("click", actions.onSpell);
+    dom.btnSpell.addEventListener("click", function () { actions.onSpell("bloom"); });
+    dom.btnSpellGust.addEventListener("click", function () { actions.onSpell("gust"); });
+    dom.btnSpellStarfall.addEventListener("click", function () { actions.onSpell("starfall"); });
+    dom.btnShop.addEventListener("click", actions.onOpenShop);
+    dom.btnCloseShop.addEventListener("click", actions.onCloseShop);
+    dom.shopModal.addEventListener("click", function (e) {
+      if (e.target === dom.shopModal) actions.onCloseShop();
+    });
+    dom.btnSellFive.addEventListener("click", function () { actions.onSellCarrots(5); });
+    dom.btnSellAll.addEventListener("click", function () { actions.onSellCarrots(Infinity); });
+    dom.shopItemsGrid.addEventListener("click", function (e) {
+      const btn = e.target.closest("button[data-item-id]");
+      if (btn && !btn.disabled) {
+        actions.onBuyShopItem(btn.getAttribute("data-item-id"));
+      }
+    });
     dom.btnLumi.addEventListener("click", actions.onOpenLumi);
     dom.btnCloseLumi.addEventListener("click", actions.onCloseLumi);
     dom.lumiModal.addEventListener("click", function (e) {
@@ -118,6 +156,147 @@
       dom.btnSimOffline.disabled = wisp.level < 1;
     }
 
+    let shopCards = null;
+    let lastShopSig = "";
+
+    function ensureShopCards() {
+      if (shopCards) return shopCards;
+      const items = root.HortaCatalog.SHOP_ITEMS || [];
+      const frag = document.createDocumentFragment();
+      shopCards = [];
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const card = document.createElement("div");
+        card.className = "shop-item-card";
+
+        const top = document.createElement("div");
+        top.className = "shop-item-top";
+
+        const iconEl = document.createElement("div");
+        iconEl.className = "shop-item-icon";
+        iconEl.textContent = item.icon;
+
+        const meta = document.createElement("div");
+        meta.className = "shop-item-meta";
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "shop-item-title";
+        titleEl.textContent = item.title;
+
+        const descEl = document.createElement("div");
+        descEl.className = "shop-item-desc";
+        descEl.textContent = item.desc;
+
+        meta.appendChild(titleEl);
+        meta.appendChild(descEl);
+        top.appendChild(iconEl);
+        top.appendChild(meta);
+
+        const footer = document.createElement("div");
+        footer.className = "shop-item-footer";
+
+        const lvlEl = document.createElement("span");
+        lvlEl.className = "shop-item-lvl";
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "shop-buy-btn";
+        btn.setAttribute("data-item-id", item.id);
+
+        footer.appendChild(lvlEl);
+        footer.appendChild(btn);
+        card.appendChild(top);
+        card.appendChild(footer);
+        frag.appendChild(card);
+
+        shopCards.push({ item: item, card: card, lvlEl: lvlEl, btn: btn });
+      }
+
+      dom.shopItemsGrid.textContent = "";
+      dom.shopItemsGrid.appendChild(frag);
+      return shopCards;
+    }
+
+    function updateShopModal(state) {
+      if (!root.HortaShop) return;
+      const player = state.player;
+      const up = player.upgrades || {};
+      const spells = Array.isArray(player.unlockedSpells) ? player.unlockedSpells.join(",") : "";
+      const sig = [
+        player.coins || 0,
+        player.carrots || 0,
+        spells,
+        up.boots || 0,
+        up.staff || 0,
+        up.amulet || 0
+      ].join("|");
+      if (sig === lastShopSig && shopCards) return;
+      lastShopSig = sig;
+
+      dom.shopCoinsPill.textContent = (player.coins || 0) + " 🪙";
+      dom.shopCarrotStock.textContent = "Estoque: " + player.carrots + " 🥕";
+      dom.btnSellFive.disabled = player.carrots <= 0;
+      dom.btnSellAll.disabled = player.carrots <= 0;
+      dom.btnSellFive.textContent = player.carrots >= 5
+        ? "Vender 5 🥕 (+10 🪙)"
+        : "Vender " + player.carrots + " 🥕 (+" + (player.carrots * root.HortaCatalog.CARROT_SELL_VALUE) + " 🪙)";
+
+      const cards = ensureShopCards();
+      for (let i = 0; i < cards.length; i++) {
+        const entry = cards[i];
+        const item = entry.item;
+        const maxed = root.HortaShop.isItemMaxed(item, state);
+        const cost = root.HortaShop.getItemCost(item, state);
+        const canAfford = cost !== null && (player.coins || 0) >= cost;
+
+        let statusText = "Consumível";
+        if (item.type === "spell") {
+          statusText = maxed ? "Desbloqueado ✓" : "Grimório";
+        } else if (item.type === "upgrade") {
+          const lvl = (player.upgrades && player.upgrades[item.id]) || 0;
+          statusText = "Nível " + lvl + "/" + item.maxLevel;
+        }
+
+        const btnLabel = maxed
+          ? (item.type === "spell" ? "Aprendido" : "Máximo ★")
+          : (item.type === "spell" ? "Desbloquear (" + cost + " 🪙)" : "Comprar (" + cost + " 🪙)");
+
+        entry.card.classList.toggle("maxed", maxed);
+        entry.lvlEl.textContent = statusText;
+        entry.btn.textContent = btnLabel;
+        entry.btn.disabled = maxed || !canAfford;
+      }
+    }
+
+    function updateSpellButton(btn, sweepEl, costEl, state, spellId, lockedCostCoins) {
+      const cfg = root.HortaCatalog.SPELLS[spellId];
+      const unlocked = root.HortaSpells ? root.HortaSpells.isUnlocked(state, spellId) : cfg.defaultUnlocked;
+      const cd = root.HortaSpells ? root.HortaSpells.getCooldown(state, spellId) : 0;
+
+      if (!unlocked) {
+        btn.classList.add("locked");
+        btn.classList.remove("spell-ready", "disabled");
+        sweepEl.style.opacity = "0";
+        if (costEl && lockedCostCoins) costEl.textContent = "🔒 " + lockedCostCoins + " 🪙";
+        return;
+      }
+
+      btn.classList.remove("locked");
+      if (costEl) costEl.textContent = cfg.cost + " MP";
+      const ready = cd <= 0 && state.player.mana >= cfg.cost;
+      btn.classList.toggle("spell-ready", ready);
+      btn.classList.toggle("disabled", !ready);
+
+      if (cd > 0) {
+        const pct = cd / cfg.cooldown;
+        sweepEl.style.opacity = "1";
+        sweepEl.style.clipPath = "inset(" + Math.round((1 - pct) * 100) + "% 0 0 0)";
+      } else {
+        sweepEl.style.opacity = "0";
+      }
+    }
+
     function updateHud(state) {
       const player = state.player;
       const wisp = state.wisp;
@@ -128,6 +307,10 @@
       dom.manaFill.style.width = Math.round((player.mana / player.maxMana) * 100) + "%";
       dom.manaText.textContent = Math.round(player.mana) + " / " + player.maxMana;
       dom.carrotCount.textContent = String(player.carrots);
+      dom.coinCount.textContent = String(player.coins || 0);
+      if (root.HortaShop) {
+        dom.levelBadge.textContent = "Nv. " + root.HortaShop.computeHeroLevel(state);
+      }
 
       if (player.combo >= 2) {
         dom.comboPill.classList.remove("hidden");
@@ -160,23 +343,50 @@
       }
       dom.lumiBadgeDot.classList.toggle("hidden", !canAffordLumi);
 
+      const canAffordShop = root.HortaShop ? root.HortaShop.hasAffordableOffer(state) : false;
+      dom.shopBadgeDot.classList.toggle("hidden", !canAffordShop);
+
+      if (state.world && state.world.wind) {
+        dom.windLabel.textContent = state.world.wind.strength >= 0.72 ? "🌬️ Rajada" : "🍃 Brisa";
+      }
+
+      if (state.world && state.world.event && state.world.event.active) {
+        const evState = state.world.event;
+        const evCfg = root.HortaCatalog.ISLAND_EVENTS[evState.active];
+        if (evCfg) {
+          dom.eventBanner.classList.remove("hidden");
+          dom.eventIcon.textContent = evCfg.icon;
+          dom.eventName.textContent = evCfg.name;
+          dom.eventDesc.textContent = evCfg.desc;
+          dom.eventTimer.textContent = Math.ceil(evState.timer) + "s";
+          const pct = evState.duration > 0 ? Math.max(0, Math.min(100, (evState.timer / evState.duration) * 100)) : 0;
+          dom.eventBarFill.style.width = pct.toFixed(1) + "%";
+        }
+      } else {
+        dom.eventBanner.classList.add("hidden");
+      }
+
       dom.btnHarvest.classList.toggle("ready-glow", Boolean(state.nearestHarvestPlot));
 
-      const spellReady = player.spellCooldown <= 0 && player.mana >= root.HortaCatalog.SPELL_COST;
-      dom.btnSpell.classList.toggle("spell-ready", spellReady);
-      dom.btnSpell.classList.toggle("disabled", !spellReady);
-      if (player.spellCooldown > 0) {
-        const pct = player.spellCooldown / player.maxSpellCooldown;
-        dom.spellSweep.style.opacity = "1";
-        dom.spellSweep.style.clipPath = "inset(" + Math.round((1 - pct) * 100) + "% 0 0 0)";
-      } else {
-        dom.spellSweep.style.opacity = "0";
-      }
+      updateSpellButton(dom.btnSpell, dom.spellSweep, null, state, "bloom", null);
+      updateSpellButton(dom.btnSpellGust, dom.gustSweep, dom.gustCostLabel, state, "gust", 20);
+      updateSpellButton(dom.btnSpellStarfall, dom.starfallSweep, dom.starfallCostLabel, state, "starfall", 45);
     }
 
     return {
       updateHud: updateHud,
       updateLumiModal: updateLumiModal,
+      updateShopModal: updateShopModal,
+      openShopModal: function (state) {
+        updateShopModal(state);
+        dom.shopModal.classList.remove("hidden");
+      },
+      closeShopModal: function () {
+        dom.shopModal.classList.add("hidden");
+      },
+      isShopModalOpen: function () {
+        return !dom.shopModal.classList.contains("hidden");
+      },
       openLumiModal: function (state) {
         updateLumiModal(state);
         dom.lumiModal.classList.remove("hidden");

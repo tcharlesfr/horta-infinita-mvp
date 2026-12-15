@@ -38,6 +38,8 @@
     props: C.PROPS,
     mentor: Object.assign({}, C.MENTOR),
     chest: Object.assign({ popAnim: 0 }, C.CHEST),
+    tent: Object.assign({}, C.TENT),
+    merchant: Object.assign({}, C.MERCHANT),
     plots: plots,
     player: {
       x: 800,
@@ -54,17 +56,28 @@
       castTimer: 0,
       mana: 100,
       maxMana: 100,
+      manaRegen: 4,
       vigor: 100,
       maxVigor: 100,
       carrots: 0,
+      coins: 0,
       goldenCount: 0,
       spellsCast: 0,
+      totalSold: 0,
+      eventsCompleted: 0,
+      petsGiven: 0,
+      unlockedSpells: ["bloom"],
+      upgrades: { boots: 0, staff: 0, amulet: 0 },
+      spellRadiusBonus: 0,
+      bonusCarrotChance: 0,
       combo: 0,
       comboTimer: 0,
       moveTarget: null,
       spellCooldown: 0,
       maxSpellCooldown: 2.5
     },
+    spells: window.HortaSpells.createSpellState(),
+    world: window.HortaWorld.createWorldState(C),
     wisp: window.HortaLumi.createLumi(800, 345),
     camera: { x: 200, y: 90, viewW: 1200, viewH: 675, scale: 1 },
     lessonIndex: 0,
@@ -118,9 +131,16 @@
   function buildSaveSnapshot() {
     return {
       carrots: state.player.carrots,
+      coins: state.player.coins,
       goldenCount: state.player.goldenCount,
       spellsCast: state.player.spellsCast,
       mana: state.player.mana,
+      maxMana: state.player.maxMana,
+      unlockedSpells: state.player.unlockedSpells,
+      upgrades: state.player.upgrades,
+      totalSold: state.player.totalSold,
+      eventsCompleted: state.player.eventsCompleted,
+      petsGiven: state.player.petsGiven,
       lessonIndex: state.lessonIndex,
       lessonMastered: state.lessonMastered,
       lumiLevel: state.wisp.level,
@@ -175,11 +195,14 @@
     return best;
   }
 
-  function harvestPlot(plot) {
+  function harvestPlot(plot, opts) {
     if (!plot || (plot.stage !== "ripe" && plot.stage !== "golden")) return false;
     const player = state.player;
     const isGolden = plot.stage === "golden";
-    const gain = isGolden ? 3 : 1;
+    const eventBonus = window.HortaWorld ? window.HortaWorld.getHarvestBonus(state) : 0;
+    const amuletExtra = (player.bonusCarrotChance > 0 && Math.random() < player.bonusCarrotChance) ? 1 : 0;
+    const gain = (isGolden ? 3 : 1) + eventBonus + amuletExtra;
+    const manaGain = Math.round((isGolden ? 20 : 12) * ((opts && opts.manaFactor) || 1));
 
     plot.stage = "empty";
     plot.timer = 0;
@@ -189,14 +212,16 @@
     player.castTimer = 0.36;
     player.carrots += gain;
     if (isGolden) player.goldenCount += 1;
-    player.mana = Math.min(player.maxMana, player.mana + (isGolden ? 20 : 12));
+    player.mana = Math.min(player.maxMana, player.mana + manaGain);
     player.combo += 1;
     player.comboTimer = 5.0;
 
-    if (window.MagicAudio) window.MagicAudio.playHarvest(isGolden);
+    if (window.MagicAudio && !(opts && opts.silentAudio)) window.MagicAudio.playHarvest(isGolden);
     spawnParticles(plot.x, plot.y - 26, isGolden ? 20 : 12, isGolden ? "#ffe45e" : "#ff9b3d", 35, 115, 0.75, isGolden ? 5.5 : 4.2);
     spawnParticles(plot.x, plot.y - 28, 6, "#7af59b", 20, 70, 0.55, 3.5);
-    spawnFloatingText(plot.x, plot.y - 54, isGolden ? "+" + gain + " Cenoura Dourada!" : "+1 Cenoura Arcana", isGolden ? "#ffe666" : "#fff1b8", isGolden ? 1.15 : 1.0);
+    if (!(opts && opts.silentFloatingText)) {
+      spawnFloatingText(plot.x, plot.y - 54, isGolden ? "+" + gain + " Cenoura Dourada!" : "+" + gain + " Cenoura Arcana", isGolden ? "#ffe666" : "#fff1b8", isGolden ? 1.15 : 1.0);
+    }
 
     checkLessonProgress();
     saveGame();
@@ -207,64 +232,72 @@
   function tryHarvest() {
     if (window.MagicAudio) window.MagicAudio.unlock();
     const target = findNearestHarvestPlot(118);
-    if (!target) {
-      spawnFloatingText(state.player.x, state.player.y - 76, "Aproxime-se de uma cenoura madura!", "#ffd29d", 0.9);
-      return false;
+    if (target) return harvestPlot(target);
+
+    if (window.HortaWorld && window.HortaWorld.tryPetNearestBunny(state, 96, {
+      spawnParticles: spawnParticles,
+      spawnFloatingText: spawnFloatingText,
+      onWorldChange: function () { saveGame(); hud.updateHud(state); }
+    })) {
+      return true;
     }
-    return harvestPlot(target);
+
+    spawnFloatingText(state.player.x, state.player.y - 76, "Aproxime-se de uma cenoura madura!", "#ffd29d", 0.9);
+    return false;
   }
 
-  function castBloomSpell() {
+  function castSpellById(spellId) {
     if (window.MagicAudio) window.MagicAudio.unlock();
-    const player = state.player;
-
-    if (player.spellCooldown > 0) {
-      spawnFloatingText(player.x, player.y - 78, "Magia recarregando...", "#9ee7ff", 0.9);
-      return false;
-    }
-    if (player.mana < C.SPELL_COST) {
-      if (window.MagicAudio) window.MagicAudio.playError();
-      spawnFloatingText(player.x, player.y - 78, "Mana insuficiente! Colha cenouras.", "#ff8f99", 0.95);
-      return false;
-    }
-
-    player.mana -= C.SPELL_COST;
-    player.spellCooldown = player.maxSpellCooldown;
-    player.castTimer = 0.5;
-    player.spellsCast += 1;
-
-    state.spellRings.push({ x: player.x, y: player.y - 8, maxRadius: C.SPELL_RADIUS, age: 0, duration: 0.85 });
-    if (window.MagicAudio) window.MagicAudio.playBloomSpell();
-    spawnParticles(player.x, player.y - 28, 22, "#6ef7a7", 50, 185, 0.85, 4.8);
-    spawnParticles(player.x, player.y - 28, 14, "#ffe66d", 40, 150, 0.85, 4.2);
-
-    let upgradedCount = 0;
-    for (let i = 0; i < state.plots.length; i++) {
-      const p = state.plots[i];
-      const dx = p.x - player.x;
-      const dy = p.y - player.y;
-      if (dx * dx + dy * dy <= C.SPELL_RADIUS * C.SPELL_RADIUS) {
-        if (p.stage === "empty" || p.stage === "sprout") {
-          p.stage = "ripe";
-          p.timer = 0;
-          p.popAnim = 1;
-          upgradedCount++;
-          spawnParticles(p.x, p.y - 20, 10, "#6ef7a7", 25, 85, 0.65, 4);
-        } else if (p.stage === "ripe") {
-          p.stage = "golden";
-          p.timer = 0;
-          p.popAnim = 1;
-          upgradedCount++;
-          spawnParticles(p.x, p.y - 24, 14, "#ffe45e", 30, 100, 0.75, 4.8);
-        }
+    const ok = window.HortaSpells.castSpell(state, spellId || "bloom", {
+      spawnParticles: spawnParticles,
+      spawnFloatingText: spawnFloatingText,
+      harvestPlot: harvestPlot,
+      onSpellCast: function () {
+        checkLessonProgress();
+        saveGame();
+        hud.updateHud(state);
       }
-    }
+    });
+    if (!ok) hud.updateHud(state);
+    return ok;
+  }
 
-    spawnFloatingText(player.x, player.y - 86, upgradedCount > 0 ? "Pulso de Florescimento! (" + upgradedCount + ")" : "Pulso de Florescimento!", "#8affb8", upgradedCount > 0 ? 1.1 : 1.0);
-    checkLessonProgress();
+  function sellCarrotsFromShop(amount) {
+    if (!window.HortaShop) return;
+    if (window.MagicAudio) window.MagicAudio.unlock();
+    const res = window.HortaShop.sellCarrots(state, amount);
+    if (res.sold > 0) {
+      if (window.MagicAudio && window.MagicAudio.playCoin) window.MagicAudio.playCoin();
+      spawnParticles(state.merchant.x, state.merchant.y - 34, 16, "#ffe45e", 35, 115, 0.75, 4.4);
+      spawnFloatingText(state.merchant.x, state.merchant.y - 74, "+" + res.earned + " 🪙", "#ffe666", 1.12);
+      saveGame();
+      hud.updateShopModal(state);
+      hud.updateHud(state);
+    }
+  }
+
+  function buyShopItem(itemId) {
+    if (!window.HortaShop) return;
+    if (window.MagicAudio) window.MagicAudio.unlock();
+    const res = window.HortaShop.buyItem(state, itemId, {
+      triggerEvent: function () {
+        hud.closeShopModal();
+        window.HortaWorld.triggerEvent(state, null, {
+          spawnParticles: spawnParticles,
+          spawnFloatingText: spawnFloatingText
+        });
+      }
+    });
+    if (!res.ok) {
+      if (window.MagicAudio) window.MagicAudio.playError();
+      return;
+    }
+    if (window.MagicAudio) window.MagicAudio.playLumiAwaken();
+    spawnParticles(state.player.x, state.player.y - 26, 20, "#ffe45e", 40, 150, 0.85, 4.6);
+    spawnFloatingText(state.player.x, state.player.y - 84, res.item.icon + " " + res.item.title + "!", "#9ff7b9", 1.05);
     saveGame();
+    if (hud.isShopModalOpen()) hud.updateShopModal(state);
     hud.updateHud(state);
-    return true;
   }
 
   function upgradeLumi() {
@@ -335,7 +368,11 @@
 
   const hud = window.HortaHud.createHud({
     onHarvest: tryHarvest,
-    onSpell: castBloomSpell,
+    onSpell: castSpellById,
+    onOpenShop: function () { hud.openShopModal(state); },
+    onCloseShop: function () { hud.closeShopModal(); },
+    onSellCarrots: sellCarrotsFromShop,
+    onBuyShopItem: buyShopItem,
     onOpenLumi: function () { hud.openLumiModal(state); },
     onCloseLumi: function () { hud.closeLumiModal(); },
     onUpgradeLumi: upgradeLumi,
@@ -373,9 +410,16 @@
     if (!saved) return;
 
     state.player.carrots = Math.max(0, Math.floor(Number(saved.carrots) || 0));
+    state.player.coins = Math.max(0, Math.floor(Number(saved.coins) || 0));
     state.player.goldenCount = Math.max(0, Math.floor(Number(saved.goldenCount) || 0));
     state.player.spellsCast = Math.max(0, Math.floor(Number(saved.spellsCast) || 0));
-    state.player.mana = clamp(Number(saved.mana) || 100, 0, state.player.maxMana);
+    state.player.totalSold = Math.max(0, Math.floor(Number(saved.totalSold) || 0));
+    state.player.eventsCompleted = Math.max(0, Math.floor(Number(saved.eventsCompleted) || 0));
+    state.player.petsGiven = Math.max(0, Math.floor(Number(saved.petsGiven) || 0));
+    state.player.unlockedSpells = Array.isArray(saved.unlockedSpells) ? saved.unlockedSpells.slice() : ["bloom"];
+    state.player.upgrades = Object.assign({ boots: 0, staff: 0, amulet: 0 }, saved.upgrades || {});
+    if (window.HortaShop) window.HortaShop.applyDerivedStats(state);
+    state.player.mana = clamp(Number(saved.mana) || state.player.maxMana, 0, state.player.maxMana);
     state.lessonIndex = clamp(Math.floor(Number(saved.lessonIndex) || 0), 0, C.LESSONS.length - 1);
     state.lessonMastered = Boolean(saved.lessonMastered);
     state.wisp.level = clamp(Math.floor(Number(saved.lumiLevel) || 0), 0, 5);
@@ -418,7 +462,7 @@
     const player = state.player;
     player.x = clamp(player.x, 95, C.WORLD_W - 95);
     player.y = clamp(player.y, 225, 708);
-    const obstacles = state.props.concat([state.mentor, state.chest]);
+    const obstacles = state.props.concat([state.mentor, state.chest, state.tent, state.merchant]);
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
       const dx = player.x - ob.x;
@@ -436,8 +480,14 @@
 
   function update(dt) {
     const player = state.player;
-    if (player.mana < player.maxMana) player.mana = Math.min(player.maxMana, player.mana + 4 * dt);
-    if (player.spellCooldown > 0) player.spellCooldown = Math.max(0, player.spellCooldown - dt);
+    if (player.mana < player.maxMana) {
+      player.mana = Math.min(player.maxMana, player.mana + (player.manaRegen || 4) * dt);
+    }
+    if (window.HortaSpells) {
+      window.HortaSpells.updateSpells(state, dt, { spawnParticles: spawnParticles });
+    } else if (player.spellCooldown > 0) {
+      player.spellCooldown = Math.max(0, player.spellCooldown - dt);
+    }
     if (player.castTimer > 0) player.castTimer = Math.max(0, player.castTimer - dt);
     if (player.comboTimer > 0) {
       player.comboTimer -= dt;
@@ -461,8 +511,16 @@
       const dist = Math.hypot(dx, dy);
       if (dist < 14) {
         const targetPlotId = player.moveTarget.harvestPlotId;
+        const targetBunnyId = player.moveTarget.petBunnyId;
+        const targetShardId = player.moveTarget.shardId;
         player.moveTarget = null;
         if (targetPlotId !== null && targetPlotId !== undefined) harvestPlot(state.plots[targetPlotId]);
+        else if (targetBunnyId !== null && targetBunnyId !== undefined && window.HortaWorld) {
+          const bunny = state.world.bunnies[targetBunnyId];
+          if (bunny) window.HortaWorld.petBunny(state, bunny, { spawnParticles: spawnParticles, spawnFloatingText: spawnFloatingText, onWorldChange: saveGame });
+        } else if (targetShardId !== null && targetShardId !== undefined && window.HortaWorld) {
+          window.HortaWorld.collectStarShard(state, targetShardId, { spawnParticles: spawnParticles, spawnFloatingText: spawnFloatingText, onWorldChange: saveGame });
+        }
       } else {
         ix = dx / dist;
         iy = dy / dist;
@@ -510,26 +568,36 @@
       }
     });
 
+    window.HortaWorld.updateWorld(state, dt, {
+      spawnParticles: spawnParticles,
+      spawnFloatingText: spawnFloatingText,
+      onWorldChange: saveGame
+    });
+
     autoSaveTimer += dt;
     if (autoSaveTimer >= 5) {
       autoSaveTimer = 0;
       saveGame();
     }
     if (hud.isLumiModalOpen()) hud.updateLumiModal(state);
+    if (hud.isShopModalOpen()) hud.updateShopModal(state);
 
+    const growthMult = window.HortaWorld ? window.HortaWorld.getGrowthMultiplier(state) : 1;
+    const starfallActive = state.spells && state.spells.starfallTimer > 0;
     for (let i = 0; i < state.plots.length; i++) {
       const p = state.plots[i];
       if (p.popAnim > 0) p.popAnim = Math.max(0, p.popAnim - dt * 3.5);
       if (p.stage === "empty") {
-        p.timer += dt;
+        p.timer += dt * growthMult;
         if (p.timer >= C.STAGE_DURATION) { p.timer = 0; p.stage = "sprout"; p.popAnim = 0.7; }
       } else if (p.stage === "sprout") {
-        p.timer += dt;
+        p.timer += dt * growthMult;
         if (p.timer >= C.STAGE_DURATION) {
           p.timer = 0;
-          p.stage = "ripe";
+          const becomeGold = starfallActive && Math.random() < C.SPELLS.starfall.goldenChance;
+          p.stage = becomeGold ? "golden" : "ripe";
           p.popAnim = 0.85;
-          spawnParticles(p.x, p.y - 18, 6, "#86f7a9", 18, 52, 0.5, 3.2);
+          spawnParticles(p.x, p.y - 18, becomeGold ? 12 : 6, becomeGold ? "#ffe45e" : "#86f7a9", 18, 52, 0.5, 3.2);
         }
       }
     }
@@ -567,11 +635,16 @@
     if (window.MagicAudio) window.MagicAudio.unlock();
     keys[e.code] = true;
     if (e.code === "KeyE" || e.code === "Space") { e.preventDefault(); tryHarvest(); }
-    else if (e.code === "KeyQ" || e.code === "Digit1") { e.preventDefault(); castBloomSpell(); }
-    else if (e.code === "KeyL") {
+    else if (e.code === "KeyQ" || e.code === "Digit1") { e.preventDefault(); castSpellById("bloom"); }
+    else if (e.code === "KeyR" || e.code === "Digit2") { e.preventDefault(); castSpellById("gust"); }
+    else if (e.code === "KeyF" || e.code === "Digit3") { e.preventDefault(); castSpellById("starfall"); }
+    else if (e.code === "KeyT") {
       e.preventDefault();
-      if (hud.isLumiModalOpen()) hud.closeLumiModal(); else hud.openLumiModal(state);
-    } else if (e.code === "Escape") { hud.closeLumiModal(); hud.closeHelp(); }
+      if (hud.isShopModalOpen()) hud.closeShopModal(); else { hud.closeLumiModal(); hud.openShopModal(state); }
+    } else if (e.code === "KeyL") {
+      e.preventDefault();
+      if (hud.isLumiModalOpen()) hud.closeLumiModal(); else { hud.closeShopModal(); hud.openLumiModal(state); }
+    } else if (e.code === "Escape") { hud.closeLumiModal(); hud.closeShopModal(); hud.closeHelp(); }
     else if (e.code === "KeyM") { toggleMuteUi(); }
     else if (e.code === "KeyH") { hud.toggleHelp(); }
   });
@@ -589,6 +662,42 @@
     if (Math.abs(pt.x - state.chest.x) <= 56 && Math.abs(pt.y - (state.chest.y - 36)) <= 54) {
       hud.openLumiModal(state);
       return;
+    }
+
+    if (
+      (Math.abs(pt.x - state.tent.x) <= 95 && Math.abs(pt.y - (state.tent.y - 72)) <= 86) ||
+      (Math.abs(pt.x - state.merchant.x) <= 45 && Math.abs(pt.y - (state.merchant.y - 45)) <= 55)
+    ) {
+      hud.openShopModal(state);
+      return;
+    }
+
+    if (state.world && state.world.event && Array.isArray(state.world.event.starShards)) {
+      for (let i = 0; i < state.world.event.starShards.length; i++) {
+        const sh = state.world.event.starShards[i];
+        if (Math.hypot(pt.x - sh.x, pt.y - (sh.y - 18)) <= 40) {
+          if (Math.hypot(sh.x - state.player.x, sh.y - state.player.y) <= 95) {
+            window.HortaWorld.collectStarShard(state, sh.id, { spawnParticles: spawnParticles, spawnFloatingText: spawnFloatingText, onWorldChange: saveGame });
+          } else {
+            state.player.moveTarget = { x: sh.x, y: sh.y, shardId: sh.id };
+          }
+          return;
+        }
+      }
+    }
+
+    if (state.world && Array.isArray(state.world.bunnies)) {
+      for (let i = 0; i < state.world.bunnies.length; i++) {
+        const bn = state.world.bunnies[i];
+        if (Math.hypot(pt.x - bn.x, pt.y - (bn.y - 20)) <= 42) {
+          if (Math.hypot(bn.x - state.player.x, bn.y - state.player.y) <= 95) {
+            window.HortaWorld.petBunny(state, bn, { spawnParticles: spawnParticles, spawnFloatingText: spawnFloatingText, onWorldChange: saveGame });
+          } else {
+            state.player.moveTarget = { x: bn.x, y: bn.y + 18, petBunnyId: bn.id };
+          }
+          return;
+        }
+      }
     }
 
     for (let i = 0; i < state.plots.length; i++) {
