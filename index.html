@@ -4,9 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Horta Infinita — Academia de Botânica Arcana (MVP)</title>
-  <link rel="stylesheet" href="style.css" />
-  <script defer src="audio.js"></script>
-  <script defer src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=3" />
+  <script defer src="audio.js?v=3"></script>
+  <script defer src="storage.js?v=3"></script>
+  <script defer src="data/catalog.js?v=3"></script>
+  <script defer src="systems/lumi.js?v=3"></script>
+  <script defer src="systems/render.js?v=3"></script>
+  <script defer src="ui/hud.js?v=3"></script>
+  <script defer src="game.js?v=3"></script>
 </head>
 <body>
   <div id="game-root">
@@ -64,7 +69,7 @@
           <span id="location-label">Horta da Academia</span>
           <span class="dot">•</span>
           <span class="sun-icon" aria-hidden="true">☀</span>
-          <span id="lesson-stage-pill">Lição 1/3</span>
+          <span id="lesson-stage-pill">Lição 1/4</span>
         </div>
       </div>
 
@@ -97,6 +102,14 @@
         </div>
 
         <div class="action-buttons">
+          <button type="button" class="action-btn lumi-btn" id="btn-lumi" title="Painel da Lumi Evoluída (L)">
+            <span class="notify-dot hidden" id="lumi-badge-dot"></span>
+            <span class="action-icon" aria-hidden="true">🧚</span>
+            <span class="action-name">Lumi</span>
+            <span class="lumi-mini-tag" id="lumi-btn-tag">Despertar</span>
+            <span class="key-badge">L</span>
+          </button>
+
           <button type="button" class="action-btn" id="btn-harvest" title="Colher do solo (E ou Espaço)">
             <span class="action-icon" aria-hidden="true">🧺</span>
             <span class="action-name">Colher</span>
@@ -123,8 +136,106 @@
           <li><strong>WASD / Setas</strong> ou <strong>Clique no chão</strong>: Mover Léo</li>
           <li><strong>E / Espaço</strong> ou <strong>Clique na planta</strong>: Colher cenoura (+Mana)</li>
           <li><strong>Q / 1</strong>: Conjurar <em>Pulso de Florescimento</em> (acelera brotos e encanta cenouras em ouro!)</li>
+          <li><strong>L</strong> ou <strong>Cesto Arcano</strong>: Abrir painel da <em>Lumi Evoluída</em></li>
           <li><strong>M</strong>: Silenciar / Ativar áudio</li>
         </ul>
+        <div class="help-footer">
+          <button type="button" class="danger-link-btn" id="btn-reset-save">Reiniciar progresso</button>
+        </div>
+      </div>
+
+      <!-- Painel da Lumi Evoluída Modal -->
+      <div class="modal-backdrop hidden" id="lumi-modal" role="dialog" aria-modal="true" aria-labelledby="lumi-modal-title">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span class="modal-title" id="lumi-modal-title">✦ Familiar da Horta: Lumi</span>
+            <button type="button" class="toast-toggle" id="btn-close-lumi" title="Fechar">✕</button>
+          </div>
+          <div class="modal-hero-row">
+            <div class="modal-sprite-frame">
+              <img src="assets/lumi_evolved.png" alt="Lumi Evoluída" id="lumi-modal-img" />
+            </div>
+            <div class="modal-hero-info">
+              <div class="modal-rank-row">
+                <span class="modal-rank-name" id="lumi-rank-name">Lumi Companheira</span>
+                <span class="rank-pill" id="lumi-level-pill">Nv. 0</span>
+              </div>
+              <p class="modal-subtext" id="lumi-fsm-status">Aguardando despertar mágico...</p>
+              <p class="modal-subtext" id="lumi-total-delivered">Entregas no Cesto: <strong>0</strong> 🥕</p>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-chip">
+              <span class="chip-label">Ritmo Offline</span>
+              <span class="chip-val" id="lumi-stat-rate">0 / min</span>
+            </div>
+            <div class="stat-chip">
+              <span class="chip-label">Chance Dourada</span>
+              <span class="chip-val" id="lumi-stat-golden">0%</span>
+            </div>
+            <div class="stat-chip">
+              <span class="chip-label">Capacidade Offline</span>
+              <span class="chip-val" id="lumi-stat-cap">0h</span>
+            </div>
+            <div class="stat-chip">
+              <span class="chip-label">Velocidade</span>
+              <span class="chip-val" id="lumi-stat-speed">Companheira</span>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="primary-gold-btn" id="btn-upgrade-lumi">
+              Despertar Lumi (6 🥕)
+            </button>
+            <button type="button" class="secondary-navy-btn" id="btn-sim-offline" title="Simula 30 minutos com o jogo fechado para testar a colheita offline">
+              ⏱ Simular 30 min offline (teste)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal de Boas-Vindas Offline -->
+      <div class="modal-backdrop hidden" id="offline-modal" role="dialog" aria-modal="true" aria-labelledby="offline-modal-title">
+        <div class="modal-card offline-card">
+          <div class="modal-header">
+            <span class="modal-title" id="offline-modal-title">✦ Enquanto você esteve fora...</span>
+          </div>
+          <div class="modal-hero-row">
+            <div class="modal-sprite-frame">
+              <img src="assets/lumi_carry.png" alt="Lumi trazendo cenouras" />
+            </div>
+            <div class="modal-hero-info">
+              <p class="offline-summary" id="offline-time-text">
+                Lumi cuidou da Horta Infinita por <strong>30m</strong>!
+              </p>
+              <p class="modal-subtext hidden" id="offline-cap-note">
+                Cesto Arcano atingiu o limite atual de capacidade offline.
+              </p>
+            </div>
+          </div>
+
+          <div class="stat-grid offline-grid">
+            <div class="stat-chip">
+              <span class="chip-label">Cenouras Normais</span>
+              <span class="chip-val" id="offline-normal-val">+0</span>
+            </div>
+            <div class="stat-chip" id="offline-golden-chip">
+              <span class="chip-label">Cenouras Douradas (x3)</span>
+              <span class="chip-val gold-text" id="offline-golden-val">+0</span>
+            </div>
+            <div class="stat-chip total-chip">
+              <span class="chip-label">Total para o Cesto</span>
+              <span class="chip-val gold-text" id="offline-total-val">+0 🥕</span>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="primary-gold-btn" id="btn-collect-offline">
+              Coletar no Cesto Arcano!
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

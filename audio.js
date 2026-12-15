@@ -76,6 +76,21 @@
       }
     },
 
+    playLumiHarvest: function (isGolden) {
+      // Gentle fairy bell chime so background automation feels cozy
+      const notes = isGolden ? [783.99, 1046.5, 1318.5] : [659.25, 880.0];
+      for (let i = 0; i < notes.length; i++) {
+        playTone(notes[i], i * 0.055, isGolden ? 0.22 : 0.15, "sine", isGolden ? 0.045 : 0.032);
+      }
+    },
+
+    playLumiAwaken: function () {
+      const chord = [523.25, 659.25, 783.99, 987.77, 1318.5];
+      for (let i = 0; i < chord.length; i++) {
+        playTone(chord[i], i * 0.06, 0.42, "triangle", 0.075);
+      }
+    },
+
     playError: function () {
       playTone(190, 0, 0.12, "sawtooth", 0.045, 130);
     },
